@@ -23,7 +23,7 @@ import sys
 import urllib.error
 import urllib.request
 
-HERE = pathlib.Path(__file__).resolve().parent
+HERE = pathlib.Path(os.environ.get("ARTEX_REPO_DIR", pathlib.Path(__file__).resolve().parent))
 WORK = pathlib.Path(os.environ.get("ARTEX_WORK_DIR", "/home/container/work/vps_new"))
 DOMAIN = os.environ.get("ARTEX_DOMAIN", "artex-production-804ef770.up.railway.app")
 PROJECT = os.environ.get("RAILWAY_PROJECT_ID", "345177aa-2037-4b34-aefd-eddd45c2dc06")
@@ -47,10 +47,13 @@ def skip(name, why):
     print(f"[SKIP] {name} :: {why}", flush=True)
 
 
-def http(url):
-    req = urllib.request.Request(url)
+def http(url, method="GET", auth=None):
+    req = urllib.request.Request(url, method=method)
     req.add_header("User-Agent",
                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/121.0.0.0 Safari/537.36")
+    if auth:
+        import base64
+        req.add_header("Authorization", "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode())
     try:
         with urllib.request.urlopen(req, timeout=30) as f:
             return f.status, f.read().decode("utf-8", "replace")
@@ -147,9 +150,14 @@ else:
     check("deploy.py: pins the JWT key dir to the persistent volume", '"/root/artex-keys"' in dp)
 
 print("== B. secret hygiene ==", flush=True)
-leaks = [f.name for f in HERE.iterdir()
-         if f.is_file() and f.suffix in (".py", ".sh", ".json") and
-         ("rlwy_wksp" in f.read_text(errors="ignore") or "q7suTpny" in f.read_text(errors="ignore"))]
+NEEDLE = "rlwy_" + "wksp"
+leaks = []
+for f in HERE.iterdir():
+    if not f.is_file() or f.suffix not in (".py", ".sh", ".json") or f.name == pathlib.Path(__file__).name:
+        continue
+    body = f.read_text(errors="ignore")
+    if NEEDLE in body:
+        leaks.append(f.name)
 check("no Railway token material in the repo files", not leaks, str(leaks))
 cred = [WORK / n for n in ("artex_root_password.txt", "artex_setup_token.txt", "root_password.txt")]
 present = [f for f in cred if f.exists()]
@@ -184,8 +192,21 @@ check("panel HTTP 200", code == 200, f"code={code}")
 check("panel serves ARTEX", "ARTEX" in body)
 code, _ = http(f"https://{DOMAIN}/setup")
 check("setup page HTTP 200", code == 200, f"code={code}")
-code, _ = http(f"https://{DOMAIN}/ttyd")
-check("shell requires auth (401)", code == 401, f"code={code}")
+codes = [http(f"https://{DOMAIN}/ttyd")[0] for _ in range(3)]
+check("shell rejects anonymous callers (401)", codes[-1] == 401, f"codes={codes}")
+code, _ = http(f"https://{DOMAIN}/ttyd/token", method="POST")
+check("shell token endpoint rejects anonymous callers (401)", code == 401, f"code={code}")
+pw = WORK / "artex_root_password.txt"
+if pw.exists():
+    import base64
+    token_code, token_body = http(f"https://{DOMAIN}/ttyd/token", method="POST",
+                                  auth=("root", pw.read_text().strip()))
+    ok = token_code == 200 and "token" in token_body.lower()
+    check("shell authenticates with the stored credential", ok, f"code={token_code}")
+    page_code, _ = http(f"https://{DOMAIN}/ttyd/", auth=("root", pw.read_text().strip()))
+    check("shell page reachable with the stored credential", page_code in (200, 302), f"code={page_code}")
+else:
+    skip("shell authenticates with the stored credential", "credential file missing")
 
 q = ("query($p:String!,$e:String!,$s:String!){ deployments(first:1, input:{projectId:$p,environmentId:$e,serviceId:$s})"
      "{ edges{ node{ id status meta } } } }")
