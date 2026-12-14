@@ -51,6 +51,11 @@ def relay(a, b):
                 pass
 
 
+def route_for(path):
+    """Map a request path to its upstream: ttyd shell or ARTEX panel."""
+    return TTYD if path.startswith("/ttyd") else APP
+
+
 def handle(client):
     buf = b""
     client.settimeout(30)
@@ -67,7 +72,7 @@ def handle(client):
             path = buf.split(b" ")[1].decode("latin-1")
         except Exception:
             path = "/"
-        target = TTYD if path.startswith("/ttyd") else APP
+        target = route_for(path)
         try:
             up = socket.create_connection(target, timeout=8)
         except Exception:
