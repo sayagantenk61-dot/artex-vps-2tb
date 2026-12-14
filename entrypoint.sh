@@ -15,6 +15,8 @@ PGBIN="${ARTEX_PGBIN:-/usr/lib/postgresql/16/bin}"
 PGDATA="${ARTEX_PGDATA:-/opt/pgdata}"
 APPDIR="${ARTEX_APP_DIR:-/opt/artex}"
 TTYD_PORT="${TTYD_PORT:-8081}"
+ARTEX_PORT="${ARTEX_PORT:-8789}"
+PROXY_PORT="${PROXY_PORT:-8787}"
 TTYD_PW="${ROOT_PASSWORD:-railway}"
 export ARTEX_JWT_KEY_DIR="${ARTEX_JWT_KEY_DIR:-$APPDIR/keys}"
 
@@ -94,10 +96,34 @@ fi
 log "disk: $(df -h / | tail -1)"
 
 # ---------- ARTEX ----------
+# ARTEX runs on 8789 (internal), the single public port 8787 is the router:
+#   /ttyd* -> ttyd shell,  /* -> ARTEX panel
 cd "$APPDIR" || exit 1
 export ARTEX_SANDBOX="${ARTEX_SANDBOX:-off}"
 export ARTEX_ALLOW_UNISOLATED="${ARTEX_ALLOW_UNISOLATED:-1}"
 export ARTEX_BIND_ADDR="${ARTEX_BIND_ADDR:-0.0.0.0}"
 export ARTEX_NOISE_PROFILE="${ARTEX_NOISE_PROFILE:-quiet}"
-log "starting ARTEX (sandbox=$ARTEX_SANDBOX, addr=${ARTEX_BIND_ADDR}:8787)"
-exec ./start.sh -addr "${ARTEX_BIND_ADDR}:8787" -proxy 127.0.0.1:8788
+log "starting ARTEX (sandbox=$ARTEX_SANDBOX, addr=${ARTEX_BIND_ADDR}:8789)"
+
+(
+  cd "$APPDIR" || exit 1
+  while true; do
+    ./start.sh -addr "${ARTEX_BIND_ADDR}:8789" -proxy 127.0.0.1:8788
+    echo "[entrypoint] artex exited rc=$? -> restart in 2s"
+    sleep 2
+  done
+) &
+ARTEX_PID=$!
+log "artex supervisor pid=$ARTEX_PID"
+
+# wait for the panel to answer before the router starts accepting traffic
+for _ in $(seq 1 60); do
+  if curl -sf -m 3 -o /dev/null "http://127.0.0.1:8789/" 2>/dev/null; then
+    log "artex panel responding on 8789"
+    break
+  fi
+  sleep 2
+done
+
+log "router on :8787 (/ttyd -> shell, / -> panel)"
+exec python3 /opt/boot/proxy_artex.py

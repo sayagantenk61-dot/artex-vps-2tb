@@ -38,11 +38,12 @@ RUN ARCH=$(dpkg --print-architecture) && \
 COPY artex/ /opt/artex/
 COPY install_tools.sh /opt/boot/install_tools.sh
 COPY entrypoint.sh /opt/boot/entrypoint.sh
+COPY proxy_artex.py /opt/boot/proxy_artex.py
 
 RUN bash /opt/boot/install_tools.sh \
  && chmod +x /opt/boot/entrypoint.sh \
  && chmod -R a+rX /opt/artex \
  && echo "artex-vps-2tb-image-build-ok"
 
-EXPOSE 8787 8788 8081
+EXPOSE 8787 8788 8081 8789
 CMD ["/opt/boot/entrypoint.sh"]
