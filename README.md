@@ -37,3 +37,46 @@ Notes:
   is available - keep `/opt/artex/keys` if you rely on stored credentials.
 * 1 GB RAM / 2 vCPU cgroup: PostgreSQL is tuned tiny
   (`shared_buffers=16MB`), Chromium/Playwright is intentionally not installed.
+
+## Deployed instance (proof)
+
+The recipe above was applied for real - a Railway workspace token created a
+project, attached a volume and deployed this image:
+
+```
+project : vps-overlay-2tb      345177aa-2037-4b34-aefd-eddd45c2dc06
+service : artex                1dee32e8-92ad-4e1f-83a1-55e90f77462d
+volume  : f0661446-5787-434b-8d3b-5c8848ef2088   mountPath /root
+domain  : https://artex-production-804ef770.up.railway.app
+```
+
+Deployment meta after the attach (this is the switch that matters):
+
+```json
+{"deployRuntime": null, "volumeMounts": ["/root"], "vmFlagRemoved": {"feature": "volume"}}
+```
+
+Inside the container:
+
+```
+$ df -h / /root
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         2.9T 1019G  1.9T  35% /
+/dev/zd11392    434M  164K  424M   1% /root
+
+$ cat /sys/fs/cgroup/memory.max
+999997440
+
+$ psql -h 127.0.0.1 -U artex -d artex -tAc 'select version();'
+PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu
+```
+
+`overlay 2.9T` instead of the 25 GB VM rootfs - same service, same image, only
+the volume attach differs.
+
+Ports on one domain (Hobby allows a single service domain per service):
+
+| path | service |
+|---|---|
+| `/` | ARTEX panel |
+| `/ttyd` | ttyd operator shell |
