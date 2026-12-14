@@ -84,7 +84,7 @@ fi
 if [ -x /usr/local/bin/ttyd ]; then
   (
     while true; do
-      /usr/local/bin/ttyd -W -i 0.0.0.0 -p "$TTYD_PORT" -c "root:${TTYD_PW}" /bin/bash
+      /usr/local/bin/ttyd -W -i 0.0.0.0 -p "$TTYD_PORT" -b /ttyd -c "root:${TTYD_PW}" /bin/bash
       echo "[entrypoint] ttyd exited rc=$? -> restart in 1s"
       sleep 1
     done
